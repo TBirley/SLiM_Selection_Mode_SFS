@@ -1,0 +1,169 @@
+// ================================================================
+// HardSelectionSFS.slim
+//
+// This SLiM 4.3 nonWF script simulates hard selection in a diploid,
+// hermaphroditic population. The model uses two SLiM cycles to represent
+// one biological generation.
+//
+// In odd-numbered SLiM cycles, up to K adults are randomly paired and
+// each pair produces litterSize offspring. The reproducing adults are then
+// removed by setting the fitnessScaling of individuals older than zero to
+// 0.0. Juvenile survival in this cycle is determined by their unscaled
+// individual fitness, implementing hard selection: each offspring survives
+// with probability equal to its fitness.
+//
+// In the following even-numbered SLiM cycle, the survivors from the hard
+// selection step are made effectively invulnerable by setting their
+// fitnessScaling to a very large value. If more than K individuals remain,
+// excess individuals are removed at random until population size equals K.
+// These individuals then form the adult population that reproduces in the
+// next odd-numbered cycle.
+//
+// Because one biological generation requires two SLiM cycles, the script
+// runs for 10,000 SLiM cycles to simulate 5,000 generations. Mutation ages
+// are therefore calculated as:
+//
+//     age = (sim.cycle - mutation.originTick) / 2
+//
+// Site-frequency spectrum output is sampled every 200 SLiM cycles,
+// corresponding to every 100 biological generations. Each sampling event
+// records the frequency and age of every segregating mutation.
+//
+// The genome consists of autoNo freely recombining autosomes, each with g
+// genes of length geneLength. Recombination occurs at rate wg_rho within
+// genes, bg_rho between genes, and 0.5 between autosomes. Mutations occur
+// at rate Mu and have dominance coefficient h = 0.01 and selection
+// coefficient selCoeff.
+//
+// The script can be run in SLiMgui using constants defined in initialize(),
+// or on a Linux/HPC system using -d arguments supplied by the accompanying
+// SLURM bash script.
+// ================================================================
+
+initialize() {
+	initializeSLiMModelType("nonWF");
+	if (exists("slimgui")) {
+		defineConstant("K", 500);  // carrying capacity and numebr of survivors of each selection event
+		defineConstant("litterSize",40); // number of offspring per mating pair = 2 *fecundity
+		defineConstant("Mu",1e-8);  // sets the mutation rate
+		defineConstant("g",1000);		// number of genes per autosome
+		defineConstant("geneLength",1500);	// length of each gene in bps
+		defineConstant("autoNo",20);		// number of "autosomes"
+		defineConstant("bg_rho",0.001); // between gene recombination rate
+		defineConstant("wg_rho",1e-9); // within gene recombination rate
+		defineConstant("selCoeff",-0.001); // sets the selection coefficient of the mutation
+		defineConstant("Seed",101);  // sets the seed numberr
+		setSeed(Seed);
+		defineConstant("pathto",paste0(YOUR_LOCAL_DIRECTORY)); // sets a path to a directory when using SLiM GUI
+	} else {
+		defineConstant("pathto",paste0(YOUR_HPC_DIRECTORY)); // sets a path to a directory when using HPC or cpnsole/terminal
+		defineConstant("Seed",getSeed());
+	}
+	
+	initializeMutationType("m1", 0.01, "f", selCoeff);  // creates a mutation type with selection coeefficient of your predetemrined seletion coefficient and dominance coefficient 0.01
+	m1.convertToSubstitution=F;  
+	initializeGenomicElementType("g1", 1, 1);  
+	initializeGenomicElement(g1, 0, asInteger((geneLength*g*autoNo)-1));
+	// creates an array of repeated recombination rates between genes and within genes and between autosomomes which is set at 0.5 to allow free recombination 
+	rates=NULL;
+	rates = c(rep(c(wg_rho,bg_rho),(g-1)), wg_rho);
+	rates = c(rep(c(rates,0.5),(autoNo-1)),rates);
+	ends=NULL;
+	// creates an array of the start end points of genes and autosomes
+	for (i in 1:(g-1)) {
+		ends = c(ends,((i*geneLength)-1),(i*geneLength));
+	}
+	ends = c(ends,(g*geneLength)-1);
+	nends = ends + (g*geneLength);
+	nends = c(ends[length(ends)-1]+1,nends);
+	for (i in 1:(autoNo-1)) {
+		ends = c(ends,nends);
+		nends = nends + (g*geneLength);
+	}
+	initializeRecombinationRate(rates, asInteger(ends));
+	initializeMutationRate(Mu);
+}
+
+
+reproduction() { // offspring are produced on alternate generations
+	if (sim.cycle%2==1) {
+	// prevents more than K individuals from reproducing, therefore controls population size 
+		mpno = min(K,p1.individualCount);
+		if (mpno % 2 == 1) {
+			mpno = asInteger(mpno-1);
+		} 
+		// randomize the order of p1.individuals
+		parents = sample(p1.individuals, mpno);
+	
+		// draw monogamous pairs and generate litters
+		for (i in seq(0, mpno - 2, by=2))
+		{
+			parent1 = parents[i];
+			parent2 = parents[i + 1];
+			p1.addCrossed(parent1, parent2, count=litterSize);
+		}
+	
+		// disable this callback for this cycle
+		self.active = 0;
+	}
+}
+
+1 early() {
+	sim.addSubpop("p1",K); // create population p1 of size K
+	sim.mutationTypes.mutationStackPolicy = "l"; 
+	
+	defineConstant("outPref",paste0(YOUR_PREFERRED_FILE_PREFIX)); // creates the prefix the file containing your output 
+	setwd(paste0(pathto,YOUR_SFS_OUTPUT_FILE_DIRECTORY));
+	HEAD="SFS Output"; // creates new file for mutation frequency and age data.
+	writeFile(paste(outPref + "_SFS.txt",sep=""),HEAD,append=F);
+}
+
+
+early() { // These simulations operate by using 2 sim.cyles to complete each generations. On the first of these sim.cycles the opffspring are created, the parent then die and the offspring undergo hard selection their probability of the survival to the next generation equal to their unrescled fitness. In the second sim.cyle the survivors of the first generation are given extremely die fitness making them essentially invulnerable. However if the number of surviving individuals exceeds K, excess individuals are randomly chosen to die. 
+	if (sim.cycle%2==1) {
+		p1.individuals[p1.individuals.age>0].fitnessScaling=0.0;
+	} else {
+		p1.individuals.fitnessScaling=1e15;
+		if (p1.individualCount > K) {
+			unlucky=sample(p1.individuals,asInteger(p1.individualCount-K));
+			unlucky.fitnessScaling=0.0;
+		}
+	}
+}
+
+late() {
+	if (p1.individualCount<2) {  
+		print("Population has gone extinct");
+		sim.simulationFinished();
+	}
+	if(sim.cycle % 200 ==0){ // obtains the frequency and age of each mutation every 100 generations (200 SLiM cycles)
+		print(date() + "\t" + time() + "\t" + "Sim cycle: " + sim.cycle + "\t" + "N: " + p1.individualCount+ "  memory usage: "+usage()/1000+"Gb");
+		OUT=getSFSdata(p1);	
+		print(OUT);
+	}
+		
+}
+
+
+10000 late() { // finished the simulations after 5000 generations (10000 SLiM cycles), modify this if you wish for the simulation
+	print("Simulation finsished");
+	sim.simulationFinished();
+}
+
+function (s)getSFSdata (o pop) { // function that saves the frequencies and of the mutations on two rows of one file.
+	Frequency = sim.mutationFrequencies(pop);
+	Ages = asInteger((sim.cycle-sim.mutations.originTick)/2);
+	Frequency_output = paste("Gen",asInteger(sim.cycle),"_Frequency",sep="");
+	Ages_output = paste("Gen",asInteger(sim.cycle),"_Ages",sep="");
+	for (i in 0:(length(Frequency)-1)) {
+		Frequency_output = Frequency_output +"\t"+ Frequency[i];
+		Ages_output = Ages_output +"\t"+ Ages[i];
+	}
+	setwd(paste0(pathto,YOUR_SFS_OUTPUT_FILE_DIRECTORY));
+	writeFile(paste(outPref + "_SFS.txt",sep=""),Frequency_output,append=T);
+	writeFile(paste(outPref + "_SFS.txt",sep=""),Ages_output,append=T);
+	return "SFS data successfully sampled";
+}
+
+
+

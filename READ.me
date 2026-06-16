@@ -1,0 +1,232 @@
+# Soft and Hard Selection Site-Frequency Spectrum Simulations
+
+Forward-time population genetic simulations implemented in SLiM 4.3 to investigate how hard selection and soft selection influence the fate of neutral and weakly deleterious mutations under different levels of fecundity.
+
+These simulations were developed for the analyses presented in the accompanying manuscript and supplementary methods. The repository contains the SLiM models, example SLURM submission scripts, and instructions for reproducing the simulations.
+
+---
+
+## Overview
+
+The simulations compare two classical modes of selection described by Wallace (1975):
+
+### Hard Selection
+
+Under hard selection, individual survival depends on absolute fitness. Juveniles survive with probability equal to their fitness (*wi*). If the number of survivors exceeds the carrying capacity (*K*), excess individuals are removed at random.
+
+### Soft Selection
+
+Under soft selection, individuals compete directly for a fixed number of survival opportunities. Juveniles are ranked according to a competitive score based on fitness and stochastic variation, and only the highest-ranked individuals survive.
+
+The simulations examine how these alternative modes of selection affect:
+
+- Mutation frequency distributions
+- Site-frequency spectra
+- Mutation ages
+- The efficacy of selection against weakly deleterious alleles
+- The interaction between selection and fecundity
+
+---
+
+## How Selection Is Implemented
+
+The terms *hard selection* and *soft selection* have been used in multiple ways in the evolutionary literature. These simulations follow the framework developed by Wallace (1975), in which hard and soft selection differ according to whether survival depends on absolute fitness or relative competitive success.
+
+### Hard Selection
+
+In the hard-selection model, juvenile survival is determined directly by individual fitness (*wᵢ*). Each offspring survives with probability equal to its fitness value.
+
+If more than *K* individuals survive this viability-selection step, excess survivors are removed at random until population size equals the carrying capacity. Consequently, the probability of surviving selection depends only on an individual's own fitness and is unaffected by the fitness of competing individuals.
+
+### Soft Selection
+
+In the soft-selection model, individuals compete directly for a fixed number of survival opportunities.
+
+Each juvenile is assigned a competitive score:
+
+Competitive score = 0.5 × wᵢ + U(0, 0.5)
+
+where *wᵢ* is individual fitness and *U(0,0.5)* is a random value drawn from a uniform distribution.
+
+Juveniles are ranked according to this score, and only the top *K* individuals survive. Survival therefore depends on relative competitive performance within the offspring cohort rather than on absolute fitness alone.
+
+The random component was included to prevent selection from becoming effectively deterministic when fitness differences are small. Increasing fecundity increases the number of competitors vying for the same *K* survival opportunities, thereby increasing the efficacy of soft selection.
+
+### Important Notes
+
+The soft-selection implementation is deliberately idealised. Competition occurs across the entire offspring cohort before density regulation, producing a highly efficient form of relative selection. Natural populations frequently exhibit smaller competitive arenas, environmental stochasticity, family structure, spatial structure and repeated local contests, all of which would be expected to weaken the strength of soft selection relative to the implementation used here.
+
+---
+
+## Biological Model
+
+Populations are:
+
+- Diploid
+- Hermaphroditic
+- Non-overlapping generations
+- Random mating
+
+The genome consists of:
+
+- 20 freely recombining autosomes
+- 1,000 genes per autosome
+- Gene length = 1,500 bp
+
+Recombination rates:
+
+| Region | Rate |
+|----------|----------|
+| Within genes | 1 × 10⁻⁹ |
+| Between genes | 1 × 10⁻³ |
+| Between autosomes | Free recombination |
+
+Mutation rate:
+
+μ = 1 × 10⁻⁸
+
+Mutation types used in the study:
+
+| Selection coefficient | Description |
+|----------------------|-------------|
+| 0.0 | Neutral |
+| -0.001 | Weakly deleterious |
+
+Dominance coefficient:
+
+h = 0.01
+
+---
+
+## Simulation Parameters
+
+Typical runs use:
+
+| Parameter | Value |
+|------------|-------|
+| Carrying capacity (K) | 500 |
+| Fecundity | 5, 20 or 50 offspring per pair |
+| Replicates | 100 |
+| Output interval | Every 100 generations |
+| Duration | 5,000 generations |
+
+An additional treatment:
+
+- Soft selection
+- s = -0.001
+- Fecundity = 50
+
+was extended to 100,000 generations to investigate long-term mutation dynamics near the drift-selection threshold.
+
+---
+
+## Repository Contents
+
+### SoftSelectionSFS.slim
+
+Implements Wallace-style soft selection.
+
+Individuals compete for K survival opportunities using the competitive-score algorithm described above. Mutation frequencies and mutation ages are recorded every 100 generations.
+
+### HardSelectionSFS.slim
+
+Implements Wallace-style hard selection.
+
+Each biological generation consists of two SLiM cycles:
+
+1. Reproduction and viability selection.
+2. Density regulation to carrying capacity.
+
+Mutation frequencies and ages are recorded every 200 SLiM cycles, corresponding to 100 biological generations.
+
+### Example SLURM Submission Script
+
+Provides an example for running 100 replicate simulations as a SLURM array job.
+
+---
+
+## Running Simulations
+
+Example:
+
+```bash
+slim -s 1 \
+-d K=500 \
+-d Mu=1e-08 \
+-d litterSize=10 \
+-d g=1000 \
+-d geneLength=1500 \
+-d autoNo=20 \
+-d wg_rho=1e-9 \
+-d bg_rho=0.001 \
+-d selCoeff=-0.001 \
+SoftSelectionSFS.slim
+```
+
+For hard selection:
+
+```bash
+slim -s 1 \
+-d K=500 \
+-d Mu=1e-08 \
+-d litterSize=10 \
+-d g=1000 \
+-d geneLength=1500 \
+-d autoNo=20 \
+-d wg_rho=1e-9 \
+-d bg_rho=0.001 \
+-d selCoeff=-0.001 \
+HardSelectionSFS.slim
+```
+
+---
+
+## Output Files
+
+Output files contain information on all segregating mutations sampled every 100 generations.
+
+Typical columns include:
+
+| Column | Description |
+|----------|------------|
+| Frequency | Population frequency |
+| Age | Mutation age in generations |
+| Generation | Sampling generation |
+
+These outputs can be used to construct:
+
+- Site-frequency spectra
+- Mutation age distributions
+- Frequency-age relationships
+- Comparisons among selection regimes
+- Comparisons among fecundity treatments
+
+---
+
+## Requirements
+
+- SLiM 4.3 or later
+- Linux, macOS or Windows
+- Optional: SLURM scheduler for HPC execution
+
+Reference:
+
+Haller BC & Messer PW (2023). SLiM 4: multispecies eco-evolutionary modeling. The American Naturalist 201:E127–E139.
+
+---
+
+## Citation
+
+If you use these simulations, please cite:
+
+Wallace B. (1975). Hard and soft selection revisited. Evolution 29:465–473.
+
+Bell DA, Kovach RP, Robinson ZL, Whiteley AR & Reed TE. (2021). The ecological causes and consequences of hard and soft selection. Ecology Letters 24:1505–1521.
+
+as well as the associated publication describing these simulations.
+
+---
+
+## License
+
+MIT License
